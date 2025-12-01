@@ -1,0 +1,76 @@
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  sandbox-image:
+    build:
+      context: ./sandbox
+    image: codecoach-sandbox:latest
+    entrypoint: [ "tail", "-f", "/dev/null" ]
+
+  problem-api:
+    build:
+      context: ./api
+    image: codecoach-problem-api:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      - DOCKER_IMAGE_SANDBOX=codecoach-sandbox:latest
+      - MAX_TIME_MS=2000
+      - SHARED_VOLUME_NAME=codecoach-scratch
+      - SHARED_DIR_PATH=/scratch
+    depends_on:
+      - mongo
+      - sandbox-image
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - codecoach-scratch:/scratch
+
+  eval-api:
+    build:
+      context: ./eval-api          # (motor de evaluación)
+    image: codecoach-eval-api:latest
+    restart: unless-stopped
+    ports:
+      - "8090:8090"               # puerto público del motor de evaluación
+    env_file:
+      - .env                      #
+    environment:
+      - DOCKER_IMAGE_SANDBOX=codecoach-sandbox:latest
+      - MAX_TIME_MS=2000
+      - SHARED_VOLUME_NAME=codecoach-scratch
+      - SHARED_DIR_PATH=/scratch
+    depends_on:
+      - mongo
+      - sandbox-image
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - codecoach-scratch:/scratch
+  llm-coach-api:
+    build:
+      context: ./llm-coach-api
+    image: codecoach-llm-coach-api:latest
+    restart: unless-stopped
+    ports:
+      - "8100:8100"
+    environment:
+      - LLM_MODEL=${GOOGLE_AI_MODEL}
+      - LLM_API_KEY=${GOOGLE_AI_API_KEY}
+    depends_on:
+      - eval-api
+      - problem-api
+
+
+
+volumes:
+  mongo_data:
+  codecoach-scratch:
+    name: codecoach-scratch   #  fija el nombre real SIN prefijo
